@@ -277,6 +277,57 @@
   :root[data-theme="dark"] .config-flag, @media (prefers-color-scheme: dark) {
     .config-flag { background: #3A2E10; color: #E8CD8E; border-color: #6B5320; }
   }
+
+  /* Visit counter */
+  .visits { margin-top: 6px; font-size: 0.85rem; color: var(--ink-soft); }
+
+  /* Help chatbot */
+  #ai4m-chat-btn {
+    position: fixed; right: 18px; bottom: 18px; z-index: 900;
+    background: var(--maroon); color: #F5EFE1; border: none; border-radius: 28px;
+    padding: 13px 18px; font: 500 0.95rem 'Work Sans', system-ui, sans-serif;
+    box-shadow: 0 4px 16px rgba(0,0,0,0.25); cursor: pointer;
+  }
+  #ai4m-chat-btn:hover { background: var(--maroon-deep); }
+  #ai4m-chat {
+    position: fixed; right: 18px; bottom: 18px; z-index: 901;
+    width: 360px; max-width: calc(100vw - 24px); height: 520px; max-height: calc(100vh - 36px);
+    background: var(--paper); color: var(--ink); border: 1px solid var(--line); border-radius: 8px;
+    box-shadow: 0 8px 32px rgba(0,0,0,0.3); display: none; flex-direction: column; overflow: hidden;
+  }
+  #ai4m-chat.open { display: flex; }
+  #ai4m-chat .chat-head {
+    background: var(--maroon); color: #F5EFE1; padding: 12px 14px;
+    display: flex; align-items: center; justify-content: space-between;
+    font-family: 'Fraunces', Georgia, serif; font-size: 1.05rem;
+  }
+  #ai4m-chat .chat-head button { background: none; border: none; color: #F5EFE1; font-size: 1.4rem; line-height: 1; cursor: pointer; }
+  #ai4m-chat .chat-log { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+  #ai4m-chat .msg { max-width: 88%; padding: 9px 12px; border-radius: 10px; font-size: 0.92rem; line-height: 1.45; }
+  #ai4m-chat .msg.bot { background: var(--panel); align-self: flex-start; border-bottom-left-radius: 2px; }
+  #ai4m-chat .msg.me { background: var(--maroon); color: #F5EFE1; align-self: flex-end; border-bottom-right-radius: 2px; }
+  #ai4m-chat .msg .book { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+  #ai4m-chat .msg .book:first-of-type { margin-top: 6px; }
+  #ai4m-chat .msg .book b { display: block; }
+  #ai4m-chat .msg .acts { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+  #ai4m-chat .msg .acts button {
+    border: 1px solid var(--maroon); background: var(--paper); color: var(--maroon);
+    border-radius: 14px; padding: 4px 10px; font-size: 0.82rem; cursor: pointer;
+  }
+  #ai4m-chat .msg .acts button.buy { background: var(--maroon); color: #F5EFE1; }
+  #ai4m-chat .chips { display: flex; gap: 6px; flex-wrap: wrap; padding: 0 12px 8px; }
+  #ai4m-chat .chips button {
+    border: 1px solid var(--line); background: var(--panel); color: var(--ink);
+    border-radius: 14px; padding: 5px 10px; font-size: 0.8rem; cursor: pointer;
+  }
+  #ai4m-chat form { display: flex; border-top: 1px solid var(--line); }
+  #ai4m-chat input {
+    flex: 1; border: none; padding: 12px; font-size: 0.95rem; background: var(--paper); color: var(--ink); min-width: 0;
+  }
+  #ai4m-chat form button { border: none; background: var(--maroon); color: #F5EFE1; padding: 0 16px; cursor: pointer; font-size: 0.95rem; }
+  @media (max-width: 480px) {
+    #ai4m-chat { right: 6px; bottom: 6px; width: calc(100vw - 12px); height: calc(100vh - 80px); }
+  }
 </style>
 </head>
 <body>
@@ -687,6 +738,7 @@
       <div class="brandline">AI4Moksha</div>
       <div>Hindu scripture eBooks, translated for clarity.</div>
       <div class="note">© <span id="year"></span> AI4Moksha. All rights reserved.</div>
+      <div class="visits" id="visit-count" hidden></div>
     </div>
     <div id="contact">
       <div><a href="mailto:ai4moksha@gmail.com">ai4moksha@gmail.com</a></div>
@@ -927,6 +979,232 @@
   }
 
   // USD/card buttons now link directly to PayPal.me — no JS handler needed
+</script>
+
+
+<!-- ==== Visit counter + help chatbot ==== -->
+<button id="ai4m-chat-btn" type="button" aria-label="Open help chat">🙏 Ask us · సహాయం</button>
+<div id="ai4m-chat" role="dialog" aria-label="Ai4Moksha help chat">
+  <div class="chat-head"><span>Ai4Moksha help</span><button type="button" id="ai4m-chat-close" aria-label="Close chat">×</button></div>
+  <div class="chat-log" id="ai4m-chat-log" aria-live="polite"></div>
+  <div class="chips" id="ai4m-chat-chips"></div>
+  <form id="ai4m-chat-form" autocomplete="off">
+    <input id="ai4m-chat-input" type="text" maxlength="200" placeholder="Type a question… (English / తెలుగు)" aria-label="Your question">
+    <button type="submit">Send</button>
+  </form>
+</div>
+<script>
+(function () {
+  var BACKEND = "https://ai4moksha-backend.vercel.app";
+
+  // ---- Visit counter: counts each browser once a day, then shows the totals ----
+  (function () {
+    var el = document.getElementById('visit-count');
+    var today = new Date().toISOString().slice(0, 10);
+    var counted = false;
+    try { counted = localStorage.getItem('ai4m-visit-day') === today; } catch (e) {}
+    fetch(BACKEND + '/api/visits', { method: counted ? 'GET' : 'POST' })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (d.total == null) return;
+        try { localStorage.setItem('ai4m-visit-day', today); } catch (e) {}
+        el.textContent = '🙏 ' + d.total.toLocaleString('en-IN') + ' visits' +
+          (d.today ? ' · ' + d.today.toLocaleString('en-IN') + ' today' : '');
+        el.hidden = false;
+      })
+      .catch(function () {});
+  })();
+
+  // ---- Help chatbot (runs in the browser; no AI service, no cost) ----
+  var EMAIL = 'ai4moksha@gmail.com';
+
+  // Extra words people may type for each book, in English and Telugu.
+  var ALIASES = {
+    'upi-1': 'ganesha ganesh ganapathi ganapati vinayaka pancharatnam గణేశ గణపతి వినాయక పంచరత్నం',
+    'upi-2': 'kalabhairava bhairava kala bhairava ashtakam కాలభైరవ భైరవ',
+    'upi-3': 'prahlada prahlad narasimha hiranyakashipu bhagavatam ప్రహ్లాద నరసింహ',
+    'upi-4': 'neem karoli baba maharaj maharaj-ji నీమ్ కరోలి బాబా',
+    'upi-5': 'chandrasekhara chandrashekara chandrashekhar చంద్రశేఖర',
+    'upi-6': 'kaupina koupina panchakam కౌపీన',
+    'upi-7': 'panchayudha sudarshana conch weapons పంచాయుధ సుదర్శన',
+    'upi-8': 'dakshinamurthy dakshinamurti guru teacher దక్షిణామూర్తి గురు',
+    'upi-9': 'matru mother maatru మాతృ తల్లి',
+    'upi-10': 'shatpadi satpadi షట్పది',
+    'upi-11': 'nirvana shatkam atma self చిదానంద నిర్వాణ',
+    'upi-12': 'tandava thandava ravana తాండవ రావణ',
+    'upi-13': 'sivananda shivananda lahari శివానంద లహరి',
+    'upi-14': 'kanakadhara kanaka dhara lakshmi laxmi wealth money prosperity కనకధార లక్ష్మి ధనం',
+    'upi-15': 'hanuman chalisa anjaneya hanuma హనుమాన్ చాలీసా ఆంజనేయ హనుమ',
+    'upi-16': 'lalita lalitha sahasranamam లలిత సహస్రనామ',
+    'upi-17': 'gita geeta bhagavad vishvarupa viswaroopam krishna arjuna గీత గీతా భగవద్గీత విశ్వరూప కృష్ణ',
+    'upi-18': 'rama ram pattabhishekam ramayana coronation రామ రాముడు పట్టాభిషేకం రామాయణ',
+    'upi-19': 'katha kathopanishad upanishad nachiketa yama death కఠ కఠోపనిషత్ ఉపనిషత్ నచికేత యముడు మరణం'
+  };
+  var GROUPS = [
+    { words: 'shiva siva shiv mahadev శివ శివుడు మహాదేవ ఈశ్వర', ids: ['upi-13', 'upi-12', 'upi-2', 'upi-5', 'upi-8', 'upi-11', 'upi-6'], label: 'For Lord Shiva' },
+    { words: 'vishnu narayana venkateswara balaji విష్ణు నారాయణ వెంకటేశ్వర', ids: ['upi-7', 'upi-3', 'upi-17', 'upi-18', 'upi-10'], label: 'For Lord Vishnu and his avatars' },
+    { words: 'goddess devi amma lakshmi durga shakti దేవి అమ్మవారు దుర్గ శక్తి', ids: ['upi-16', 'upi-14', 'upi-9'], label: 'For the Divine Mother' },
+    { words: 'vedanta advaita shankara sankaracharya moksha liberation self philosophy వేదాంత శంకర మోక్షం ఆత్మ', ids: ['upi-19', 'upi-11', 'upi-8', 'upi-6', 'upi-10'], label: 'For Vedanta and Adi Shankara\'s teaching' }
+  ];
+
+  function books() {
+    var list = [];
+    document.querySelectorAll('.card [data-buy^="upi-"]').forEach(function (btn) {
+      var card = btn.closest('.card');
+      var price = card.querySelector('.price');
+      list.push({
+        id: btn.getAttribute('data-buy'),
+        card: card, btn: btn,
+        title: card.querySelector('h3').textContent.trim(),
+        eyebrow: (card.querySelector('.eyebrow') || {}).textContent || '',
+        desc: (card.querySelector('.desc') || {}).textContent || '',
+        price: price ? price.textContent.trim() : ''
+      });
+    });
+    return list;
+  }
+  function byId(id) { return books().filter(function (b) { return b.id === id; })[0]; }
+
+  var log = document.getElementById('ai4m-chat-log');
+  var box = document.getElementById('ai4m-chat');
+  var openBtn = document.getElementById('ai4m-chat-btn');
+  var input = document.getElementById('ai4m-chat-input');
+
+  function esc(s) { var d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+  function say(html, who) {
+    var m = document.createElement('div');
+    m.className = 'msg ' + (who || 'bot');
+    m.innerHTML = html;
+    log.appendChild(m);
+    log.scrollTop = log.scrollHeight;
+    return m;
+  }
+  function bookHtml(b, short) {
+    var d = short ? '' : '<div>' + esc(b.desc.length > 170 ? b.desc.slice(0, 167) + '…' : b.desc) + '</div>';
+    return '<div class="book"><b>' + esc(b.title) + ' · ' + esc(b.price) + '</b>' + d +
+      '<div class="acts"><button type="button" class="buy" data-act="buy" data-id="' + b.id + '">Buy ' + esc(b.price) + '</button>' +
+      '<button type="button" data-act="see" data-id="' + b.id + '">See details</button></div></div>';
+  }
+  function sayBooks(intro, list, short) {
+    say(intro + list.map(function (b) { return bookHtml(b, short); }).join(''));
+  }
+
+  function has(text, words) {
+    return words.split(/\s+/).some(function (w) {
+      if (!w) return false;
+      if (/^[a-z-]+$/.test(w)) return new RegExp('(^|[^a-z])' + w + '([^a-z]|$)').test(text);
+      return text.indexOf(w) !== -1;
+    });
+  }
+
+  function answer(q) {
+    var t = ' ' + q.toLowerCase() + ' ';
+    var all = books();
+
+    if (has(t, 'paid received didnt didn\'t missing failed problem refund cheated debited deducted error రాలేదు పోయాయి సమస్య')) {
+      return say('Sorry for the trouble 🙏 If money was taken but you did not get the book, first look in your email (and the Spam folder) for the download link. If it is not there, email <a href="mailto:' + EMAIL + '">' + EMAIL + '</a> with your payment ID from your UPI app. We will send the book or refund you in full within 7 days.');
+    }
+    if (has(t, 'paypal abroad outside usa america canada dollar dollars international foreign')) {
+      return say('Outside India? Use the <b>PayPal ($)</b> button on the book. After paying, email <a href="mailto:' + EMAIL + '">' + EMAIL + '</a> with the book name and your PayPal name, and we will email you the eBook, usually within a day.');
+    }
+    // Book names
+    var hits = all.filter(function (b) {
+      return has(t, ALIASES[b.id] || '') || t.indexOf(b.title.toLowerCase()) !== -1;
+    });
+    if (hits.length) {
+      return sayBooks(hits.length === 1 ? 'Yes, we have it:' : 'Here is what matches:', hits.slice(0, 4), hits.length > 2);
+    }
+    for (var i = 0; i < GROUPS.length; i++) {
+      if (has(t, GROUPS[i].words)) {
+        return sayBooks(GROUPS[i].label + ':', GROUPS[i].ids.map(byId).filter(Boolean), true);
+      }
+    }
+    if (has(t, 'pay payment upi gpay phonepe paytm card netbanking buy purchase కొనాలి చెల్లింపు')) {
+      return say('Press <b>Buy now · UPI / card</b> on any book. Type your email (so we can send you the link), then pay with any UPI app, card or netbanking through Razorpay. The download link appears on screen right after payment and also comes to your email.');
+    }
+    if (has(t, 'format pdf language telugu english sanskrit devanagari script read phone print భాష తెలుగులో')) {
+      return say('Every eBook is a PDF that reads well on a phone or computer. Most books give the verses in Telugu, Devanagari and English script, with the meaning in English and Telugu. Each book\'s description says exactly what is inside.');
+    }
+    if (has(t, 'price prices cost cheap cheapest rate much ధర ఎంత')) {
+      var cheap = all.filter(function (b) { return b.price.indexOf('39') !== -1; }).length;
+      var big = all.filter(function (b) { return b.price.indexOf('99') !== -1; }).map(function (b) { return esc(b.title.split(':')[0]); });
+      return say('Most books are <b>₹39</b> (' + cheap + ' titles). The bigger ones are <b>₹99</b>: ' + big.join(', ') + '. Outside India: $1 or $2.5 by PayPal. Tell me a god or a stotram name and I will show you the right book.');
+    }
+    if (has(t, 'translate translation translated accurate authentic source')) {
+      return say('Each translation starts with an AI-assisted first pass against the original Sanskrit or Telugu text, and is then reviewed for meaning and readability before it is published.');
+    }
+    if (has(t, 'contact email whatsapp phone call complaint suggestion')) {
+      return say('Write to <a href="mailto:' + EMAIL + '">' + EMAIL + '</a> for any question, suggestion or complaint. We usually reply within a day.');
+    }
+
+    if (has(t, 'new latest recent కొత్త')) {
+      return sayBooks('Our newest books:', all.slice(0, 3));
+    }
+    if (has(t, 'all list books catalog catalogue show every అన్ని పుస్తకాలు')) {
+      return sayBooks('All ' + all.length + ' eBooks:', all, true);
+    }
+    if (has(t, 'recommend suggest best start beginner first gift which popular ఏది మంచిది')) {
+      return sayBooks('Good places to start:', ['upi-15', 'upi-17', 'upi-19'].map(byId).filter(Boolean));
+    }
+    if (has(t, 'hi hello hey namaste namaskaram నమస్కారం నమస్తే హలో')) {
+      return say('Namaste 🙏 Ask me about a book, a god (Shiva, Vishnu, Devi…), prices or how to pay.');
+    }
+    say('Sorry, I did not understand that. Try a god or stotram name (for example "Hanuman" or "శివ"), or ask about price or payment. For anything else, email <a href="mailto:' + EMAIL + '">' + EMAIL + '</a>.');
+  }
+
+  function ask(q) {
+    q = (q || '').trim();
+    if (!q) return;
+    say(esc(q), 'me');
+    setTimeout(function () { answer(q); }, 250);
+  }
+
+  var CHIPS = ['Show all books', 'Books on Shiva', 'Hanuman Chalisa', 'How do I pay?', 'I paid but got no book'];
+  var chips = document.getElementById('ai4m-chat-chips');
+  CHIPS.forEach(function (c) {
+    var b = document.createElement('button');
+    b.type = 'button'; b.textContent = c;
+    b.addEventListener('click', function () { ask(c); });
+    chips.appendChild(b);
+  });
+
+  var greeted = false;
+  function openChat() {
+    box.classList.add('open');
+    openBtn.style.display = 'none';
+    if (!greeted) {
+      greeted = true;
+      say('Namaste 🙏 నమస్కారం! I can help you find the right eBook among our ' + books().length + ' titles. Ask about a god, a stotram, prices or payment.');
+    }
+    input.focus();
+  }
+  function closeChat() {
+    box.classList.remove('open');
+    openBtn.style.display = '';
+  }
+  openBtn.addEventListener('click', openChat);
+  document.getElementById('ai4m-chat-close').addEventListener('click', closeChat);
+  document.getElementById('ai4m-chat-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    ask(input.value);
+    input.value = '';
+  });
+  log.addEventListener('click', function (e) {
+    var btn = e.target.closest('button[data-act]');
+    if (!btn) return;
+    var b = byId(btn.getAttribute('data-id'));
+    if (!b) return;
+    if (btn.getAttribute('data-act') === 'buy') {
+      closeChat();
+      b.btn.click();
+    } else {
+      if (window.innerWidth < 640) closeChat();
+      b.card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      b.card.style.outline = '3px solid var(--gold)';
+      setTimeout(function () { b.card.style.outline = ''; }, 2500);
+    }
+  });
+})();
 </script>
 
 </body>
